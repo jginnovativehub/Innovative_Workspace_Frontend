@@ -151,6 +151,9 @@ export const EditProjectModal: React.FC<EditProjectModalProps> = ({
                   </option>
                 ))}
               </select>
+              <p className="text-[11px] text-gray-500 mt-1">
+                The Designated Initiative Lead / Owner receives Update, Archive/Restore, and Delete access for this project.
+              </p>
             </div>
           )}
 

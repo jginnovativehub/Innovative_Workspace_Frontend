@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { User, NotificationItem } from '../types';
 import { 
   Trophy, Flame, Bell, ChevronDown, 
-  LogOut, RefreshCw, Lock, CalendarCheck
+  LogOut, RefreshCw, Lock, CalendarCheck, CalendarDays, Menu
 } from 'lucide-react';
 import logoImg from '../assets/logo.png';
 
@@ -19,6 +19,9 @@ interface NavbarProps {
   isPersonalTrackerActive?: boolean;
   onOpenAttendance?: () => void;
   isAttendanceActive?: boolean;
+  onOpenCalendar?: () => void;
+  isCalendarActive?: boolean;
+  onToggleSidebar?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -33,7 +36,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenPersonalTracker,
   isPersonalTrackerActive = false,
   onOpenAttendance,
-  isAttendanceActive = false
+  isAttendanceActive = false,
+  onOpenCalendar,
+  isCalendarActive = false,
+  onToggleSidebar
 }) => {
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
@@ -66,6 +72,16 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2">
         {/* Brand & Organization Title */}
         <div className="flex items-center space-x-2 sm:space-x-3 min-w-0">
+          {onToggleSidebar && (
+            <button
+              type="button"
+              onClick={onToggleSidebar}
+              className="lg:hidden p-1.5 rounded-lg bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-700 shrink-0"
+              aria-label="Toggle workspace navigation sidebar"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+          )}
           <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-xs shrink-0 border border-gray-200 overflow-hidden">
             <img src={logoImg} alt="Innovative Hub" className="w-full h-full object-contain" />
           </div>
@@ -148,6 +164,22 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden md:inline">Personal Projects</span>
+            </button>
+          )}
+
+          {/* Calendar & Schedule Quick Button */}
+          {onOpenCalendar && (
+            <button
+              onClick={onOpenCalendar}
+              className={`flex items-center space-x-1.5 p-1.5 sm:px-3 sm:py-1.5 text-xs font-semibold rounded-lg border transition-all shadow-xs ${
+                isCalendarActive
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-800'
+              }`}
+              title="Open Calendar & Schedule"
+            >
+              <CalendarDays className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden md:inline">Calendar &amp; Schedule</span>
             </button>
           )}
 

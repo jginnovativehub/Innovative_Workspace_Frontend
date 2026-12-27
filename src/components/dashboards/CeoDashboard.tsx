@@ -5,11 +5,12 @@ import {
   Crown, Briefcase, Plus, CheckCircle2, AlertTriangle, 
   Clock, ShieldCheck, ChevronRight, FileText, Send, 
   ExternalLink, Sparkles, TrendingUp, Compass, Target,
-  UserPlus, X, Edit2, Trash2, Lock
+  UserPlus, X, Edit2, Trash2, Lock, Archive, RefreshCw
 } from 'lucide-react';
 import { toast } from '../../context/ToastContext';
 import { PersonalProjectTracker } from '../PersonalProjectTracker';
 import { ExpeditionRoadmapModal } from '../ExpeditionRoadmapModal';
+import { canManageProject, isProjectLeader } from '../../utils/projectPermissions';
 
 interface CeoDashboardProps {
   currentUser: User;
@@ -19,9 +20,13 @@ interface CeoDashboardProps {
   tasks: Task[];
   onOpenProjectWizard: () => void;
   onOpenWeeklyReportModal: (report: WeeklyReport | null) => void;
+  onSubmitMilestoneForReview?: (m: Milestone) => void;
   onSelectMilestoneForReview: (m: Milestone) => void;
   onCreateUser?: (data: any) => Promise<void>;
+  archivedProjects?: Project[];
   onEditProject?: (p: Project) => void;
+  onArchiveProject?: (id: number | string) => Promise<void> | void;
+  onRestoreProject?: (id: number | string) => Promise<void> | void;
   onDeleteProject?: (p: Project) => void;
 }
 
@@ -33,13 +38,21 @@ export const CeoDashboard: React.FC<CeoDashboardProps> = ({
   tasks,
   onOpenProjectWizard,
   onOpenWeeklyReportModal,
+  onSubmitMilestoneForReview,
   onSelectMilestoneForReview,
   onCreateUser,
+  archivedProjects = [],
   onEditProject,
+  onArchiveProject,
+  onRestoreProject,
   onDeleteProject
 }) => {
   const [activeTab, setActiveTab] = useState<'PORTFOLIO' | 'SIGN_OFFS' | 'MY_DELIVERABLES' | 'PERSONAL_PROJECTS'>('PORTFOLIO');
+  const [showArchivedProjects, setShowArchivedProjects] = useState(false);
   const [roadmapProject, setRoadmapProject] = useState<Project | null>(null);
+  const activeRoadmapProject = roadmapProject
+    ? projects.find(p => String(p.id) === String(roadmapProject.id)) || roadmapProject
+    : null;
 
   // CEO User Provisioning Modal state (can create COO or EMPLOYEE)
   const [showProvisionModal, setShowProvisionModal] = useState(false);
@@ -215,17 +228,37 @@ export const CeoDashboard: React.FC<CeoDashboardProps> = ({
       </div>
 
       {/* TAB 1: STRATEGIC PORTFOLIO */}
-      {activeTab === 'PORTFOLIO' && (
+      {activeTab === 'PORTFOLIO' && (() => {
+        const displayedProjects = showArchivedProjects ? archivedProjects : projects;
+        return (
         <div className="space-y-4">
-          <div className="flex items-center justify-between pb-2 border-b border-gray-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
             <div>
               <h3 className="text-sm font-bold text-gray-900">Active Product Portfolio Roadmap</h3>
               <p className="text-xs text-gray-600">High-level visibility into deliverables, timelines, and stage-gate progression.</p>
             </div>
+            {archivedProjects.length > 0 && (
+              <div className="inline-flex rounded-lg border border-gray-200 bg-gray-100 p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setShowArchivedProjects(false)}
+                  className={`px-2.5 py-1 rounded-md transition-colors ${!showArchivedProjects ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-600 hover:text-gray-900'}`}
+                >
+                  Active ({projects.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowArchivedProjects(true)}
+                  className={`px-2.5 py-1 rounded-md transition-colors ${showArchivedProjects ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-600 hover:text-gray-900'}`}
+                >
+                  Archived ({archivedProjects.length})
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {projects.map(p => (
+            {displayedProjects.map(p => (
               <div key={p.id} className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4 hover:border-gray-200 transition-colors">
                 <div className="flex items-start justify-between">
                   <div>
@@ -235,9 +268,18 @@ export const CeoDashboard: React.FC<CeoDashboardProps> = ({
                       </span>
                       <h4 className="font-bold text-base text-gray-900">{p.name}</h4>
                     </div>
-                    <span className="text-xs text-gray-600 mt-1 block">Owner: {p.ownerName}</span>
+                    <div className="flex items-center space-x-2 mt-1">
+                      <span className="text-xs text-gray-600">Lead / Owner: {p.ownerName}</span>
+                      {isProjectLeader(currentUser, p) && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                          You Lead
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                    p.status === 'ARCHIVED' ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}>
                     {p.status}
                   </span>
                 </div>
@@ -288,7 +330,7 @@ export const CeoDashboard: React.FC<CeoDashboardProps> = ({
                     <Compass className="w-3.5 h-3.5 text-cyan-600" />
                     <span>Expedition Roadmap</span>
                   </button>
-                  {onEditProject && (
+                  {canManageProject(currentUser, p) && onEditProject && (
                     <button
                       onClick={() => onEditProject(p)}
                       className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 transition-all"
@@ -297,7 +339,25 @@ export const CeoDashboard: React.FC<CeoDashboardProps> = ({
                       <span>Edit Plan</span>
                     </button>
                   )}
-                  {onDeleteProject && (
+                  {canManageProject(currentUser, p) && p.status === 'ARCHIVED' && onRestoreProject && (
+                    <button
+                      onClick={() => onRestoreProject(p.id)}
+                      className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-all"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Restore</span>
+                    </button>
+                  )}
+                  {canManageProject(currentUser, p) && p.status !== 'ARCHIVED' && onArchiveProject && (
+                    <button
+                      onClick={() => onArchiveProject(p.id)}
+                      className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-all"
+                    >
+                      <Archive className="w-3.5 h-3.5" />
+                      <span>Archive</span>
+                    </button>
+                  )}
+                  {canManageProject(currentUser, p) && onDeleteProject && (
                     <button
                       onClick={() => onDeleteProject(p)}
                       className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-all"
@@ -311,7 +371,8 @@ export const CeoDashboard: React.FC<CeoDashboardProps> = ({
             ))}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 2: EXECUTIVE SIGN-OFF GATES */}
       {activeTab === 'SIGN_OFFS' && (
@@ -532,10 +593,11 @@ export const CeoDashboard: React.FC<CeoDashboardProps> = ({
       )}
       {/* Interactive Expedition Roadmap Modal for CEO Executive Leadership */}
       <ExpeditionRoadmapModal
-        isOpen={Boolean(roadmapProject)}
+        isOpen={Boolean(activeRoadmapProject)}
         onClose={() => setRoadmapProject(null)}
-        project={roadmapProject}
+        project={activeRoadmapProject}
         currentUser={currentUser}
+        onSubmitForReview={onSubmitMilestoneForReview}
         onReviewMilestone={onSelectMilestoneForReview}
       />
     </div>

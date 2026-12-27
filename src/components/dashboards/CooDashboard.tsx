@@ -5,11 +5,12 @@ import {
   Inbox, ShieldAlert, CheckCircle2, Clock, Users, 
   FileCheck, Calendar, AlertTriangle, ChevronRight, 
   Plus, ExternalLink, ShieldCheck, Check, X, RefreshCw,
-  UserPlus, Briefcase, Edit2, Trash2, Lock, Compass
+  UserPlus, Briefcase, Edit2, Trash2, Lock, Compass, Archive
 } from 'lucide-react';
 import { toast } from '../../context/ToastContext';
 import { PersonalProjectTracker } from '../PersonalProjectTracker';
 import { ExpeditionRoadmapModal } from '../ExpeditionRoadmapModal';
+import { canManageProject, isProjectLeader } from '../../utils/projectPermissions';
 
 interface CooDashboardProps {
   currentUser: User;
@@ -21,11 +22,16 @@ interface CooDashboardProps {
   reviewInboxData: any;
   onOpenReviewInbox: () => void;
   onOpenWeeklyReportModal: (report: WeeklyReport | null) => void;
+  onSubmitMilestoneForReview?: (m: Milestone) => void;
+  onSelectMilestoneForReview?: (m: Milestone) => void;
   onReviewWeeklyReport: (id: number, decision: 'APPROVED' | 'CHANGES_REQUESTED', comments: string) => Promise<void>;
   onReviewSchedule: (id: number, status: 'APPROVED' | 'REJECTED', notes: string) => Promise<void>;
   onCreateUser?: (data: any) => Promise<void>;
   onOpenProjectWizard?: () => void;
+  archivedProjects?: Project[];
   onEditProject?: (p: Project) => void;
+  onArchiveProject?: (id: number | string) => Promise<void> | void;
+  onRestoreProject?: (id: number | string) => Promise<void> | void;
   onDeleteProject?: (p: Project) => void;
 }
 
@@ -39,15 +45,24 @@ export const CooDashboard: React.FC<CooDashboardProps> = ({
   reviewInboxData,
   onOpenReviewInbox,
   onOpenWeeklyReportModal,
+  onSubmitMilestoneForReview,
+  onSelectMilestoneForReview,
   onReviewWeeklyReport,
   onReviewSchedule,
   onCreateUser,
   onOpenProjectWizard,
+  archivedProjects = [],
   onEditProject,
+  onArchiveProject,
+  onRestoreProject,
   onDeleteProject
 }) => {
   const [activeTab, setActiveTab] = useState<'REVIEW_QUEUE' | 'PROJECTS' | 'BLOCKERS' | 'COMPLIANCE' | 'MY_WORK' | 'PERSONAL_PROJECTS'>('REVIEW_QUEUE');
+  const [showArchivedProjects, setShowArchivedProjects] = useState(false);
   const [roadmapProject, setRoadmapProject] = useState<Project | null>(null);
+  const activeRoadmapProject = roadmapProject
+    ? projects.find(p => String(p.id) === String(roadmapProject.id)) || roadmapProject
+    : null;
 
   // COO User Provisioning Modal state (can create EMPLOYEE)
   const [showProvisionModal, setShowProvisionModal] = useState(false);
@@ -332,29 +347,53 @@ export const CooDashboard: React.FC<CooDashboardProps> = ({
       )}
 
       {/* TAB: PROJECT DELIVERY PLANS */}
-      {activeTab === 'PROJECTS' && (
+      {activeTab === 'PROJECTS' && (() => {
+        const displayedProjects = showArchivedProjects ? archivedProjects : projects;
+        return (
         <div className="space-y-4">
-          <div className="flex items-center justify-between pb-2 border-b border-gray-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
             <div>
               <h3 className="text-sm font-bold text-gray-900">Active Project Delivery Plans</h3>
               <p className="text-xs text-gray-600">Milestone delivery roadmaps, stage-gate progression, and engineering deliverables.</p>
             </div>
-            {onOpenProjectWizard && (
-              <button
-                onClick={onOpenProjectWizard}
-                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md transition-all"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Launch Project Plan</span>
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {archivedProjects.length > 0 && (
+                <div className="inline-flex rounded-lg border border-gray-200 bg-gray-100 p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setShowArchivedProjects(false)}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${!showArchivedProjects ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-600 hover:text-gray-900'}`}
+                  >
+                    Active ({projects.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowArchivedProjects(true)}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${showArchivedProjects ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-600 hover:text-gray-900'}`}
+                  >
+                    Archived ({archivedProjects.length})
+                  </button>
+                </div>
+              )}
+              {onOpenProjectWizard && (
+                <button
+                  onClick={onOpenProjectWizard}
+                  className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md transition-all"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Launch Project Plan</span>
+                </button>
+              )}
+            </div>
           </div>
 
-          {projects.length === 0 ? (
+          {displayedProjects.length === 0 ? (
             <div className="bg-white border border-gray-200 rounded-xl p-10 text-center space-y-3">
               <Briefcase className="w-8 h-8 text-indigo-700 mx-auto opacity-50" />
-              <p className="text-xs text-gray-600">No active project plans configured in the system yet.</p>
-              {onOpenProjectWizard && (
+              <p className="text-xs text-gray-600">
+                {showArchivedProjects ? 'No archived project plans found.' : 'No active project plans configured in the system yet.'}
+              </p>
+              {!showArchivedProjects && onOpenProjectWizard && (
                 <button
                   onClick={onOpenProjectWizard}
                   className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white inline-flex items-center space-x-2"
@@ -366,7 +405,7 @@ export const CooDashboard: React.FC<CooDashboardProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {projects.map(p => (
+              {displayedProjects.map(p => (
                 <div key={p.id} className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4 hover:border-gray-200 transition-colors">
                   <div className="flex items-start justify-between">
                     <div>
@@ -376,9 +415,18 @@ export const CooDashboard: React.FC<CooDashboardProps> = ({
                         </span>
                         <h4 className="font-bold text-base text-gray-900">{p.name}</h4>
                       </div>
-                      <span className="text-xs text-gray-600 mt-1 block">Owner: {p.ownerName}</span>
+                      <div className="flex items-center space-x-2 mt-1">
+                        <span className="text-xs text-gray-600">Lead / Owner: {p.ownerName}</span>
+                        {isProjectLeader(currentUser, p) && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                            You Lead
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                      p.status === 'ARCHIVED' ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}>
                       {p.status}
                     </span>
                   </div>
@@ -429,7 +477,7 @@ export const CooDashboard: React.FC<CooDashboardProps> = ({
                       <Compass className="w-3.5 h-3.5 text-cyan-600" />
                       <span>Expedition Roadmap</span>
                     </button>
-                    {onEditProject && (
+                    {canManageProject(currentUser, p) && onEditProject && (
                       <button
                         onClick={() => onEditProject(p)}
                         className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 transition-all"
@@ -438,7 +486,25 @@ export const CooDashboard: React.FC<CooDashboardProps> = ({
                         <span>Edit Plan</span>
                       </button>
                     )}
-                    {onDeleteProject && (
+                    {canManageProject(currentUser, p) && p.status === 'ARCHIVED' && onRestoreProject && (
+                      <button
+                        onClick={() => onRestoreProject(p.id)}
+                        className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-all"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Restore</span>
+                      </button>
+                    )}
+                    {canManageProject(currentUser, p) && p.status !== 'ARCHIVED' && onArchiveProject && (
+                      <button
+                        onClick={() => onArchiveProject(p.id)}
+                        className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-all"
+                      >
+                        <Archive className="w-3.5 h-3.5" />
+                        <span>Archive</span>
+                      </button>
+                    )}
+                    {canManageProject(currentUser, p) && onDeleteProject && (
                       <button
                         onClick={() => onDeleteProject(p)}
                         className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-all"
@@ -453,7 +519,8 @@ export const CooDashboard: React.FC<CooDashboardProps> = ({
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 2: BLOCKER TRIAGE & SUPPORT */}
       {activeTab === 'BLOCKERS' && (
@@ -753,10 +820,12 @@ export const CooDashboard: React.FC<CooDashboardProps> = ({
       )}
       {/* Interactive Expedition Roadmap Modal for COO Leadership */}
       <ExpeditionRoadmapModal
-        isOpen={Boolean(roadmapProject)}
+        isOpen={Boolean(activeRoadmapProject)}
         onClose={() => setRoadmapProject(null)}
-        project={roadmapProject}
+        project={activeRoadmapProject}
         currentUser={currentUser}
+        onSubmitForReview={onSubmitMilestoneForReview}
+        onReviewMilestone={onSelectMilestoneForReview}
       />
     </div>
   );

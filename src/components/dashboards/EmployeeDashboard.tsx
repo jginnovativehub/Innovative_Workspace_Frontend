@@ -5,9 +5,11 @@ import {
   CheckSquare, FileText, Sparkles, ShieldAlert, Clock, 
   Plus, Send, Calendar, Check, AlertTriangle, Flame, 
   ExternalLink, ChevronRight, Award, FolderKanban, Users, 
-  Layers, ArrowRight, UserCheck, CheckCircle2, ChevronDown, Lock, CalendarCheck
+  Layers, ArrowRight, UserCheck, CheckCircle2, ChevronDown, Lock, CalendarCheck,
+  Edit2, Archive, RefreshCw, Trash2
 } from 'lucide-react';
 import { PersonalProjectTracker } from '../PersonalProjectTracker';
+import { canManageProject, isProjectLeader } from '../../utils/projectPermissions';
 
 interface EmployeeDashboardProps {
   currentUser: User;
@@ -24,6 +26,11 @@ interface EmployeeDashboardProps {
   onOpenWeeklyReportModal: (r: WeeklyReport | null) => void;
   onOpenLeaderboard: () => void;
   onOpenAttendance?: () => void;
+  archivedProjects?: Project[];
+  onEditProject?: (p: Project) => void;
+  onArchiveProject?: (id: number | string) => Promise<void> | void;
+  onRestoreProject?: (id: number | string) => Promise<void> | void;
+  onDeleteProject?: (p: Project) => void;
 }
 
 export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
@@ -40,9 +47,15 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
   onReviewMilestone,
   onOpenWeeklyReportModal,
   onOpenLeaderboard,
-  onOpenAttendance
+  onOpenAttendance,
+  archivedProjects = [],
+  onEditProject,
+  onArchiveProject,
+  onRestoreProject,
+  onDeleteProject
 }) => {
   const [activeTab, setActiveTab] = useState<'MY_PROJECTS' | 'QUEST_MAP' | 'MY_TASKS' | 'MY_REPORTS' | 'PERSONAL_PROJECTS'>('MY_PROJECTS');
+  const [showArchivedProjects, setShowArchivedProjects] = useState(false);
   const [taskFilter, setTaskFilter] = useState<'ALL' | 'IN_PROGRESS' | 'BLOCKED' | 'SUBMITTED' | 'DONE'>('ALL');
 
   // Filter tasks belonging to current user or permitted projects
@@ -184,7 +197,7 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {projects.map(p => {
               const isSelected = String(selectedProject?.id) === String(p.id);
-              const isLead = Number(p.ownerId) === Number(currentUser.id);
+              const isLead = isProjectLeader(currentUser, p);
 
               return (
                 <div
@@ -290,33 +303,60 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
       </div>
 
       {/* TAB 1: ASSIGNED INITIATIVES (MY_PROJECTS) */}
-      {activeTab === 'MY_PROJECTS' && (
+      {activeTab === 'MY_PROJECTS' && (() => {
+        const displayedProjects = showArchivedProjects ? archivedProjects : projects;
+        return (
         <div className="space-y-4">
-          <div className="flex items-center justify-between pb-2 border-b border-gray-200">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-gray-200">
             <div>
-              <h3 className="text-sm font-bold text-gray-900">Assigned Initiatives & Engineering Scopes</h3>
+              <h3 className="text-sm font-bold text-gray-900">Assigned Initiatives &amp; Engineering Scopes</h3>
               <p className="text-xs text-gray-600">
-                Initiatives provisioned in the governance console where you are designated as Project Lead or Team Contributor.
+                Initiatives where you are Designated Initiative Lead / Owner include Update, Archive, and Delete actions.
               </p>
             </div>
-            <span className="text-xs font-mono text-gray-600">
-              Total: <strong className="text-gray-900">{projects.length}</strong>
-            </span>
+            <div className="flex items-center space-x-2 shrink-0">
+              {archivedProjects.length > 0 && (
+                <div className="inline-flex rounded-lg border border-gray-200 bg-gray-100 p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setShowArchivedProjects(false)}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${!showArchivedProjects ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-600 hover:text-gray-900'}`}
+                  >
+                    Active ({projects.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowArchivedProjects(true)}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${showArchivedProjects ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-600 hover:text-gray-900'}`}
+                  >
+                    Archived ({archivedProjects.length})
+                  </button>
+                </div>
+              )}
+              <span className="text-xs font-mono text-gray-600">
+                Total: <strong className="text-gray-900">{displayedProjects.length}</strong>
+              </span>
+            </div>
           </div>
 
-          {projects.length === 0 ? (
+          {displayedProjects.length === 0 ? (
             <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center space-y-3">
               <FolderKanban className="w-12 h-12 text-gray-400 mx-auto" />
-              <h4 className="text-sm font-bold text-gray-700">No Initiatives Assigned Yet</h4>
+              <h4 className="text-sm font-bold text-gray-700">
+                {showArchivedProjects ? 'No Archived Initiatives' : 'No Initiatives Assigned Yet'}
+              </h4>
               <p className="text-xs text-gray-600 max-w-md mx-auto leading-relaxed">
-                You are not currently assigned to any active engineering projects. Once an administrator or executive creates an initiative and designates you as owner or contributor, it will immediately appear here.
+                {showArchivedProjects
+                  ? 'You have no archived initiatives at this time.'
+                  : 'You are not currently assigned to any active engineering projects. Once an administrator or executive creates an initiative and designates you as owner or contributor, it will immediately appear here.'}
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {projects.map(p => {
+              {displayedProjects.map(p => {
                 const isSelected = String(selectedProject?.id) === String(p.id);
-                const isLead = Number(p.ownerId) === Number(currentUser.id);
+                const isLead = isProjectLeader(currentUser, p);
+                const canManage = canManageProject(currentUser, p);
                 const milestonesCount = p.milestonesCount ?? (p.milestones?.length || 0);
                 const tasksCount = p.tasksCount ?? 0;
                 const progress = p.progressPercentage ?? 0;
@@ -399,27 +439,79 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
                     </div>
 
                     {/* Action buttons */}
-                    <div className="pt-3 border-t border-gray-200 flex items-center justify-between gap-2">
-                      <button
-                        onClick={() => {
-                          onSelectProject(Number(p.id));
-                          setActiveTab('MY_TASKS');
-                        }}
-                        className="cursor-pointer px-3 py-1.5 rounded-xl text-xs font-semibold bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 transition-colors"
-                      >
-                        View Tasks
-                      </button>
+                    <div className="pt-3 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          onClick={() => {
+                            onSelectProject(Number(p.id));
+                            setActiveTab('MY_TASKS');
+                          }}
+                          className="cursor-pointer px-3 py-1.5 rounded-xl text-xs font-semibold bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 transition-colors"
+                        >
+                          View Tasks
+                        </button>
 
-                      <button
-                        onClick={() => {
-                          onSelectProject(Number(p.id));
-                          setActiveTab('QUEST_MAP');
-                        }}
-                        className="cursor-pointer flex items-center space-x-1.5 px-4 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-md shadow-emerald-600/20 transition-all"
-                      >
-                        <span>Open Quest Map</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
+                        {canManage && onEditProject && (
+                          <button
+                            type="button"
+                            onClick={() => onEditProject(p)}
+                            className="cursor-pointer flex items-center space-x-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors"
+                            title="Update project details & lead settings"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                            <span>Edit</span>
+                          </button>
+                        )}
+
+                        {canManage && p.status === 'ARCHIVED' && onRestoreProject && (
+                          <button
+                            type="button"
+                            onClick={() => onRestoreProject(p.id)}
+                            className="cursor-pointer flex items-center space-x-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors"
+                            title="Restore archived project"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>Restore</span>
+                          </button>
+                        )}
+
+                        {canManage && p.status !== 'ARCHIVED' && onArchiveProject && (
+                          <button
+                            type="button"
+                            onClick={() => onArchiveProject(p.id)}
+                            className="cursor-pointer flex items-center space-x-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-colors"
+                            title="Archive this initiative"
+                          >
+                            <Archive className="w-3.5 h-3.5" />
+                            <span>Archive</span>
+                          </button>
+                        )}
+
+                        {canManage && onDeleteProject && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteProject(p)}
+                            className="cursor-pointer flex items-center space-x-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors"
+                            title="Permanently delete initiative"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {p.status !== 'ARCHIVED' && (
+                        <button
+                          onClick={() => {
+                            onSelectProject(Number(p.id));
+                            setActiveTab('QUEST_MAP');
+                          }}
+                          className="cursor-pointer flex items-center space-x-1.5 px-4 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-md shadow-emerald-600/20 transition-all ml-auto"
+                        >
+                          <span>Open Quest Map</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -427,7 +519,8 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 2: QUEST MAP */}
       {activeTab === 'QUEST_MAP' && (
@@ -446,22 +539,59 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
                 <p className="text-xs text-gray-600 line-clamp-1">{selectedProject.objective}</p>
               </div>
 
-              {projects.length > 1 && (
-                <div className="flex items-center space-x-2 shrink-0">
-                  <span className="text-xs text-gray-600">Switch:</span>
-                  <select
-                    value={selectedProject.id}
-                    onChange={(e) => onSelectProject(Number(e.target.value))}
-                    className="bg-white border border-gray-200 text-gray-900 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-emerald-500"
-                  >
-                    {projects.map(p => (
-                      <option key={p.id} value={p.id}>
-                        {p.code} - {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {canManageProject(currentUser, selectedProject) && (
+                  <div className="flex items-center space-x-1.5">
+                    {onEditProject && (
+                      <button
+                        type="button"
+                        onClick={() => onEditProject(selectedProject)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center space-x-1"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+                    )}
+                    {onArchiveProject && (
+                      <button
+                        type="button"
+                        onClick={() => onArchiveProject(selectedProject.id)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 flex items-center space-x-1"
+                      >
+                        <Archive className="w-3.5 h-3.5" />
+                        <span>Archive</span>
+                      </button>
+                    )}
+                    {onDeleteProject && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteProject(selectedProject)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 flex items-center space-x-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {projects.length > 1 && (
+                  <div className="flex items-center space-x-2">
+                    <span className="text-xs text-gray-600">Switch:</span>
+                    <select
+                      value={selectedProject.id}
+                      onChange={(e) => onSelectProject(Number(e.target.value))}
+                      className="bg-white border border-gray-200 text-gray-900 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-emerald-500"
+                    >
+                      {projects.map(p => (
+                        <option key={p.id} value={p.id}>
+                          {p.code} - {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -473,7 +603,7 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
               projectCode={selectedProject.code}
               projectName={selectedProject.name}
               currentUser={currentUser}
-              isLeader={Number(selectedProject.ownerId) === Number(currentUser.id)}
+              isLeader={isProjectLeader(currentUser, selectedProject)}
               onSelectMilestone={() => {}}
               onSubmitForReview={onSubmitMilestoneForReview}
               onReviewMilestone={onReviewMilestone}

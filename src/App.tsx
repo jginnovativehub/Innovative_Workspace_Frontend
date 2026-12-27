@@ -21,10 +21,13 @@ import { LogoutModal } from './components/LogoutModal';
 import { LoginPage } from './components/LoginPage';
 import { PersonalProjectTracker } from './components/PersonalProjectTracker';
 import { AttendanceView } from './components/AttendanceView';
+import { CalendarDashboard } from './components/calendar/CalendarDashboard';
+import { ExpeditionRoadmapModal } from './components/ExpeditionRoadmapModal';
 
 import { 
   Shield, Crown, Settings, User as UserIcon, RefreshCw, 
-  Sparkles, ExternalLink, Calendar, CheckCircle2, ShieldAlert
+  Sparkles, ExternalLink, Calendar, CalendarDays, CalendarCheck,
+  Lock, Trophy, LayoutDashboard, PanelLeftClose, PanelLeftOpen, X, CheckCircle2, ShieldAlert
 } from 'lucide-react';
 import { toast } from './context/ToastContext';
 
@@ -32,6 +35,7 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [archivedProjects, setArchivedProjects] = useState<Project[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [weeklyReports, setWeeklyReports] = useState<WeeklyReport[]>([]);
@@ -58,6 +62,10 @@ export function App() {
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
   const [isPersonalTrackerOpen, setIsPersonalTrackerOpen] = useState(false);
   const [isAttendanceOpen, setIsAttendanceOpen] = useState(false);
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [roadmapProject, setRoadmapProject] = useState<Project | null>(null);
 
   // Single Action Modals
   const [milestoneToSubmit, setMilestoneToSubmit] = useState<Milestone | null>(null);
@@ -163,7 +171,7 @@ export function App() {
         projsData, tasksData, reportsData, metricsData, notifsData,
         lbData, badgesData, allUsersData, cfgData
       ] = await Promise.all([
-        api.getProjects(),
+        api.getProjects(true),
         api.getTasks(),
         api.getWeeklyReports(),
         api.getDashboardMetrics(),
@@ -174,9 +182,14 @@ export function App() {
         api.getSystemConfig()
       ]);
 
-      setProjects(projsData);
-      if (projsData.length > 0) {
-        setSelectedProjectId(prev => prev || projsData[0].id);
+      const activeProjs = (projsData || []).filter(p => p.status !== 'ARCHIVED');
+      const archProjs = (projsData || []).filter(p => p.status === 'ARCHIVED');
+      setProjects(activeProjs);
+      setArchivedProjects(archProjs);
+      if (activeProjs.length > 0) {
+        setSelectedProjectId(prev => prev && activeProjs.some(p => String(p.id) === String(prev)) ? prev : activeProjs[0].id);
+      } else {
+        setSelectedProjectId(null);
       }
       setTasks(tasksData);
       setWeeklyReports(reportsData);
@@ -314,13 +327,15 @@ export function App() {
     if (currentUser) loadAllData(currentUser);
   };
 
-  const handleAdminArchive = async (id: number) => {
+  const handleAdminArchive = async (id: number | string) => {
     await api.archiveProject(id);
+    toast.info('Project moved to Archived state.', 'Project Archived');
     if (currentUser) loadAllData(currentUser);
   };
 
-  const handleAdminRestore = async (id: number) => {
+  const handleAdminRestore = async (id: number | string) => {
     await api.restoreProject(id);
+    toast.success('Project restored to Active status.', 'Project Restored');
     if (currentUser) loadAllData(currentUser);
   };
 
@@ -388,19 +403,255 @@ export function App() {
         onOpenPersonalTracker={() => {
           setIsPersonalTrackerOpen(!isPersonalTrackerOpen);
           setIsAttendanceOpen(false);
+          setIsCalendarOpen(false);
         }}
         isPersonalTrackerActive={isPersonalTrackerOpen}
         onOpenAttendance={() => {
           setIsAttendanceOpen(!isAttendanceOpen);
           setIsPersonalTrackerOpen(false);
+          setIsCalendarOpen(false);
         }}
         isAttendanceActive={isAttendanceOpen}
+        onOpenCalendar={() => {
+          setIsCalendarOpen(!isCalendarOpen);
+          setIsAttendanceOpen(false);
+          setIsPersonalTrackerOpen(false);
+        }}
+        isCalendarActive={isCalendarOpen}
+        onToggleSidebar={() => setIsMobileSidebarOpen(v => !v)}
       />
 
-      {/* Main Workspace Render - Strictly Gated by currentUser.role */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full flex-1">
-        {/* Toggleable Full-Screen Attendance System */}
-        {isAttendanceOpen ? (
+      {/* Mobile Sidebar Drawer */}
+      {isMobileSidebarOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="fixed inset-0 bg-black/40" onClick={() => setIsMobileSidebarOpen(false)} />
+          <aside className="relative w-64 max-w-[80vw] bg-white border-r border-gray-200 h-full p-4 flex flex-col justify-between shadow-2xl z-10">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-gray-500">Workspace Navigation</span>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileSidebarOpen(false)}
+                  className="p-1 rounded-lg hover:bg-gray-100 text-gray-500"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <nav className="space-y-1.5 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCalendarOpen(false);
+                    setIsAttendanceOpen(false);
+                    setIsPersonalTrackerOpen(false);
+                    setIsMobileSidebarOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-colors ${
+                    !isCalendarOpen && !isAttendanceOpen && !isPersonalTrackerOpen
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-gray-700 hover:bg-gray-100'
+                  }`}
+                >
+                  <LayoutDashboard className="w-4 h-4 shrink-0" />
+                  <span>Workspace Dashboard</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCalendarOpen(true);
+                    setIsAttendanceOpen(false);
+                    setIsPersonalTrackerOpen(false);
+                    setIsMobileSidebarOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-colors ${
+                    isCalendarOpen
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-gray-700 hover:bg-indigo-50 hover:text-indigo-700'
+                  }`}
+                >
+                  <CalendarDays className="w-4 h-4 shrink-0" />
+                  <span>Calendar &amp; Schedule</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAttendanceOpen(true);
+                    setIsCalendarOpen(false);
+                    setIsPersonalTrackerOpen(false);
+                    setIsMobileSidebarOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-colors ${
+                    isAttendanceOpen
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-gray-700 hover:bg-blue-50 hover:text-blue-700'
+                  }`}
+                >
+                  <CalendarCheck className="w-4 h-4 shrink-0" />
+                  <span>Attendance</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPersonalTrackerOpen(true);
+                    setIsCalendarOpen(false);
+                    setIsAttendanceOpen(false);
+                    setIsMobileSidebarOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-colors ${
+                    isPersonalTrackerOpen
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-gray-700 hover:bg-emerald-50 hover:text-emerald-700'
+                  }`}
+                >
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span>Personal Projects</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileSidebarOpen(false);
+                    setIsLeaderboardOpen(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors"
+                >
+                  <Trophy className="w-4 h-4 shrink-0 text-amber-500" />
+                  <span>Hall of Fame</span>
+                </button>
+              </nav>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Workspace Shell: Persistent Desktop Sidebar + Main Content */}
+      <div className="flex-1 flex w-full max-w-[1600px] mx-auto">
+        <aside className={`hidden lg:flex flex-col border-r border-gray-200 bg-gray-50/70 shrink-0 transition-all duration-200 ${
+          isSidebarCollapsed ? 'w-16 px-2 py-4' : 'w-60 px-3 py-5'
+        }`}>
+          <div className="flex items-center justify-between mb-4 px-1">
+            {!isSidebarCollapsed && (
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-gray-400">
+                Modules
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+              className="p-1.5 rounded-lg text-gray-500 hover:text-gray-800 hover:bg-gray-200/70 ml-auto"
+              title={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {isSidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <nav className="space-y-1.5 text-xs font-bold flex-1">
+            <button
+              type="button"
+              onClick={() => {
+                setIsCalendarOpen(false);
+                setIsAttendanceOpen(false);
+                setIsPersonalTrackerOpen(false);
+              }}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-colors ${
+                !isCalendarOpen && !isAttendanceOpen && !isPersonalTrackerOpen
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-gray-700 hover:bg-white hover:shadow-2xs'
+              }`}
+              title="Workspace Dashboard"
+            >
+              <LayoutDashboard className="w-4 h-4 shrink-0" />
+              {!isSidebarCollapsed && <span className="truncate">Workspace Dashboard</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsCalendarOpen(true);
+                setIsAttendanceOpen(false);
+                setIsPersonalTrackerOpen(false);
+              }}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-colors ${
+                isCalendarOpen
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-gray-700 hover:bg-white hover:text-indigo-700 hover:shadow-2xs'
+              }`}
+              title="Calendar & Schedule"
+            >
+              <CalendarDays className="w-4 h-4 shrink-0" />
+              {!isSidebarCollapsed && <span className="truncate">Calendar &amp; Schedule</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsAttendanceOpen(true);
+                setIsCalendarOpen(false);
+                setIsPersonalTrackerOpen(false);
+              }}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-colors ${
+                isAttendanceOpen
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-gray-700 hover:bg-white hover:text-blue-700 hover:shadow-2xs'
+              }`}
+              title="Attendance"
+            >
+              <CalendarCheck className="w-4 h-4 shrink-0" />
+              {!isSidebarCollapsed && <span className="truncate">Attendance</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsPersonalTrackerOpen(true);
+                setIsCalendarOpen(false);
+                setIsAttendanceOpen(false);
+              }}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-colors ${
+                isPersonalTrackerOpen
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-gray-700 hover:bg-white hover:text-emerald-700 hover:shadow-2xs'
+              }`}
+              title="Personal Projects"
+            >
+              <Lock className="w-4 h-4 shrink-0" />
+              {!isSidebarCollapsed && <span className="truncate">Personal Projects</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsLeaderboardOpen(true)}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-gray-700 hover:bg-white hover:text-amber-700 hover:shadow-2xs transition-colors"
+              title="Hall of Fame"
+            >
+              <Trophy className="w-4 h-4 shrink-0 text-amber-500" />
+              {!isSidebarCollapsed && <span className="truncate">Hall of Fame</span>}
+            </button>
+          </nav>
+        </aside>
+
+        {/* Main Workspace Render - Strictly Gated by currentUser.role */}
+        <main className="min-w-0 flex-1 px-3 sm:px-6 lg:px-8 py-5 w-full">
+          {/* Toggleable Calendar & Scheduling Management System */}
+          {isCalendarOpen ? (
+            <CalendarDashboard
+              currentUser={currentUser}
+              calendarClient={api}
+              themeAccent="indigo"
+              onBackToDashboard={() => setIsCalendarOpen(false)}
+              onNavigateToMilestone={(projId) => {
+                const targetProj = projects.find(p => Number(p.id) === Number(projId)) || null;
+                setSelectedProjectId(Number(projId));
+                setIsCalendarOpen(false);
+                setIsAttendanceOpen(false);
+                setIsPersonalTrackerOpen(false);
+                if (targetProj) {
+                  setRoadmapProject(targetProj);
+                } else {
+                  toast.info('Switched to project view.', 'Project Navigation');
+                }
+              }}
+            />
+          ) : isAttendanceOpen ? (
           <AttendanceView
             currentUser={currentUser}
             onBackToDashboard={() => setIsAttendanceOpen(false)}
@@ -426,9 +677,17 @@ export function App() {
                   setSelectedReportForEdit(rep);
                   setIsWeeklyReportModalOpen(true);
                 }}
+                onSubmitMilestoneForReview={(m) => {
+                  setEvidenceNotes(m.evidenceNotes || '');
+                  setEvidenceUrl(m.evidenceUrl || '');
+                  setMilestoneToSubmit(m);
+                }}
                 onSelectMilestoneForReview={(m) => setMilestoneToReview(m)}
                 onCreateUser={handleAdminCreateUser}
+                archivedProjects={archivedProjects}
                 onEditProject={(p) => setProjectToEdit(p)}
+                onArchiveProject={handleAdminArchive}
+                onRestoreProject={handleAdminRestore}
                 onDeleteProject={(p) => setProjectToDelete(p)}
               />
             )}
@@ -449,10 +708,19 @@ export function App() {
                   setSelectedReportForEdit(rep);
                   setIsWeeklyReportModalOpen(true);
                 }}
+                onSubmitMilestoneForReview={(m) => {
+                  setEvidenceNotes(m.evidenceNotes || '');
+                  setEvidenceUrl(m.evidenceUrl || '');
+                  setMilestoneToSubmit(m);
+                }}
+                onSelectMilestoneForReview={(m) => setMilestoneToReview(m)}
                 onReviewWeeklyReport={handleInboxReviewReport}
                 onReviewSchedule={handleInboxReviewSchedule}
                 onCreateUser={handleAdminCreateUser}
+                archivedProjects={archivedProjects}
                 onEditProject={(p) => setProjectToEdit(p)}
+                onArchiveProject={handleAdminArchive}
+                onRestoreProject={handleAdminRestore}
                 onDeleteProject={(p) => setProjectToDelete(p)}
               />
             )}
@@ -475,7 +743,11 @@ export function App() {
                   setNewDueDateInput(t.dueDate);
                 }}
                 onSubmitTaskForReview={handleTaskSubmitReview}
-                onSubmitMilestoneForReview={(m) => setMilestoneToSubmit(m)}
+                onSubmitMilestoneForReview={(m) => {
+                  setEvidenceNotes(m.evidenceNotes || '');
+                  setEvidenceUrl(m.evidenceUrl || '');
+                  setMilestoneToSubmit(m);
+                }}
                 onReviewMilestone={(m) => setMilestoneToReview(m)}
                 onOpenWeeklyReportModal={(rep) => {
                   setSelectedReportForEdit(rep);
@@ -483,16 +755,40 @@ export function App() {
                 }}
                 onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
                 onOpenAttendance={() => setIsAttendanceOpen(true)}
+                archivedProjects={archivedProjects}
+                onEditProject={(p) => setProjectToEdit(p)}
+                onArchiveProject={handleAdminArchive}
+                onRestoreProject={handleAdminRestore}
+                onDeleteProject={(p) => setProjectToDelete(p)}
               />
             )}
           </>
         )}
-      </main>
+        </main>
+      </div>
+
+      {/* Expedition Roadmap Deep-Link Modal from Calendar Milestones */}
+      <ExpeditionRoadmapModal
+        isOpen={!!roadmapProject}
+        onClose={() => setRoadmapProject(null)}
+        project={roadmapProject}
+        currentUser={currentUser}
+        onSubmitForReview={(m) => {
+          setRoadmapProject(null);
+          setEvidenceNotes(m.evidenceNotes || '');
+          setEvidenceUrl(m.evidenceUrl || '');
+          setMilestoneToSubmit(m);
+        }}
+        onReviewMilestone={(m) => {
+          setRoadmapProject(null);
+          setMilestoneToReview(m);
+        }}
+      />
 
       {/* MODAL: SUBMIT MILESTONE FOR REVIEW */}
       {milestoneToSubmit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="bg-white border border-indigo-200 rounded-2xl p-6 max-w-lg w-full space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div className="bg-white border border-indigo-200 rounded-2xl p-5 sm:p-6 max-w-lg w-full space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <h3 className="font-bold text-base text-gray-900">Submit Milestone for Verification Gate</h3>
             <p className="text-xs text-gray-700">
               Submitting Stage {milestoneToSubmit.sequence}: <strong className="text-gray-900">{milestoneToSubmit.title}</strong>
@@ -541,8 +837,8 @@ export function App() {
 
       {/* MODAL: CONDUCT MILESTONE REVIEW */}
       {milestoneToReview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="bg-white border border-amber-200 rounded-2xl p-6 max-w-lg w-full space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div className="bg-white border border-amber-200 rounded-2xl p-5 sm:p-6 max-w-lg w-full space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <h3 className="font-bold text-base text-gray-900">Milestone Verification Gate Decision</h3>
             <p className="text-xs text-gray-700">
               Stage {milestoneToReview.sequence}: <strong className="text-gray-900">{milestoneToReview.title}</strong>
